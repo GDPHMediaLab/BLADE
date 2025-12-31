@@ -1,0 +1,3 @@
+[submodule "third_libs/dinov3"]
+	path = third_libs/dinov3
+	url = git@github.com:kissablemt/dinov3.git

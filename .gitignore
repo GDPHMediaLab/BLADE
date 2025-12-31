@@ -1,0 +1,9 @@
+.venv/
+.uv/
+runs/
+*.pth.tar
+image@all_roi_resize*/
+tumor_mask@all_roi_resize*/
+__pycache__/
+C2-C0/
+C5-C2/

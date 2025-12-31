@@ -1,0 +1,10 @@
+{
+    "training": [
+        {
+            "image": "1.npy"
+        },
+        {
+            "image": "2.npy"
+        }
+    ]
+}

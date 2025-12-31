@@ -1,0 +1,136 @@
+imports:
+  - "$import lib"
+  - "$from pathlib import Path"
+
+# ============= General =============
+run_name: SimMIM
+output_root: runs
+remark: 
+seed: 6666
+
+# ============= Trainer =============
+trainer_name: SimMIM3DTrainer
+batch_size: 256
+pretrain_batch_size: "@batch_size"
+workers: 8 # workers = total / gpus
+epochs: 1000
+start_epoch: 0
+pretrain: null
+resume: null
+
+# ======================================
+# ↓↓↓↓↓↓↓ Checkpoints and Logger ↓↓↓↓↓↓↓
+print_freq: 5
+val_print_freq: -1
+save_freq: 1
+save_best: false
+use_wandb: false
+use_tensorboard: true
+save_cfg: true
+log_image: false
+# ↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑
+# ======================================
+
+# ======================================
+# ↓↓↓↓↓↓↓↓↓↓↓↓ Optimizer ↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓
+optimizer: adamw
+lr: 1.5e-4
+warmup_epochs: 40
+weight_decay: 0.1
+momentum: 0.9
+# ↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑
+# =====================================
+
+# ===============================================
+# ↓↓↓↓↓↓↓↓↓↓↓↓↓↓ Model Settings ↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓
+model_name: SimMIM3D
+enc_arch: SimMIMViTEncoder
+dec_arch: SimMIMViTDecoder
+patchembed: 'PatchEmbed3D'
+input_size: "@roi_size"
+patch_size: 8
+pos_embed_type: 'sincos'
+mask_ratio: 0.75
+patch_dim: 512
+
+# -------------- Encoder Settings ----------------
+in_chans: 1
+encoder_embed_dim: 768
+encoder_depth: 12
+encoder_num_heads: 12
+
+# -------------- Decoder Settings ----------------
+decoder_embed_dim: 384
+decoder_depth: 8
+decoder_num_heads: 12
+# ↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑
+# ===============================================
+
+# ======================================
+# ↓↓↓↓↓↓↓↓↓↓↓↓↓↓ Dataset ↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓
+roi_size: 48
+json_filepath: "examples/pretrain/data/npy.json"
+base_dir: "examples/pretrain/data"
+
+train_dataset_obj:
+  _target_: monai.data.CacheDataset
+  data: $monai.data.load_decathlon_datalist(@json_filepath, base_dir=@base_dir)
+  cache_rate: 0.
+  num_workers: "@workers"
+  transform: 
+    _target_: monai.transforms.Compose
+    # 只能用解包方式，不然无法cache
+    transforms: "$[*@image_loader, @roi_cropper, @aug_transforms]"
+
+image_loader:
+  - _target_: monai.transforms.LoadImaged
+    keys: ["image"]
+    reader: "NumpyReader"
+  - _target_: monai.transforms.EnsureChannelFirstd
+    keys: ["image"]
+    channel_dim: 'no_channel'
+  - _target_: monai.transforms.NormalizeIntensityd
+    keys: ["image"]
+  - _target_: monai.transforms.ToTensor
+    track_meta: false
+  - _target_: lib.transforms.StopCachingFromHere # 一定要，不然很容易把后面的也当作固定的transform
+
+roi_cropper:
+  _target_: lib.transforms.GetFirstSampleOnly
+  image_key: "image"
+  transform:
+    _target_: monai.transforms.RandSpatialCropSamplesd
+    keys: ['image']
+    roi_size: ["@roi_size", "@roi_size", "@roi_size"]
+    random_center: true
+    random_size: false
+    num_samples: 1
+
+aug_transforms:
+  _target_: monai.transforms.Compose
+  transforms:
+    - _target_: lib.transforms.RandHistogramShift
+      prob: 0.5 
+    - _target_: monai.transforms.RandAxisFlip
+      prob: 0.5
+    - _target_: monai.transforms.RandGaussianSmooth
+      prob: 0.5 
+    - _target_: monai.transforms.SpatialPad
+      spatial_size: ["@roi_size", "@roi_size", "@roi_size"]
+    - _target_: lib.transforms.NanToZero
+# ↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑
+# ======================================
+
+
+# ======================================
+# ↓↓↓↓↓↓↓↓↓↓↓ GPU and DDP ↓↓↓↓↓↓↓↓↓↓↓↓↓↓
+gpu: 0 # if `multiprocessing_distributed` is true, this arg will be ignored
+multiprocessing_distributed: true # true: Default use all gpus. Use `export CUDA_VISIBLE_DEVICES=0,2` to choose gpus.
+ngpus_per_node: null # if not set, will use all gpus
+rank: 0 # the ID of this node
+world_size: 1 # the number of nodes
+distributed: null # will be replaced: args.distributed = args.world_size > 1 or args.multiprocessing_distributed
+dist_backend: nccl
+dist_url: 'tcp://10.10.10.1:40011'
+# ↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑
+# =====================================
